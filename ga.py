@@ -1,6 +1,6 @@
-# solo sla scheduler.
-# each act gets a rm, a time, and a fac. we breed a pop of random scheds.
-# stdlib random is enough here. pop is 250, not millions.
+# solo Seminar Learning Association scheduler.
+# each activity gets a room, a time, and a facilitator. we breed a population of random schedules.
+# standard library random is enough here. population is 250, not millions.
 
 import math
 import random
@@ -20,8 +20,8 @@ ACTS = [
     "SLA451",
 ]
 
-# enr, pref, other. pref is for points only, never for picking a fac.
-# zeldin is on both lists for 449. he counts as pref, so he is not in other.
+# enrollment, preferred, other. preferred is for points only, never for picking a facilitator.
+# zeldin is on both lists for 449. he counts as preferred, so he is not in other.
 INFO = {
     "SLA101A": (40, {"Glen", "Lock", "Banks"}, {"Numen", "Richards", "Shaw", "Singer"}),
     "SLA101B": (35, {"Glen", "Lock", "Banks"}, {"Numen", "Richards", "Shaw", "Singer"}),
@@ -36,7 +36,7 @@ INFO = {
     "SLA451": (90, {"Lock", "Banks", "Zeldin"}, {"Tyler", "Singer", "Shaw", "Glen"}),
 }
 
-# handout says 7 rms up top. the table has 9. using the table.
+# handout says 7 rooms up top. the table has 9. using the table.
 ROOMS = {
     "Beach 201": 18,
     "Beach 301": 25,
@@ -68,10 +68,10 @@ POP = 250
 MIN_GENS = 100
 MAX_GENS = 400
 MUT_START = 0.01
-STALL_NEED = 5  # flat gens in a row before mut gets cut
+STALL_NEED = 5  # flat generations in a row before mutation gets cut
 MAX_HALVES = 4
 
-# gene is (rm, time, fac), same order as ACTS every time.
+# gene is (room, time, facilitator), same order as the activities every time.
 
 
 def hour_gap(t1, t2):
@@ -83,7 +83,7 @@ def is_roman_or_beach(rm):
 
 
 def fac_match(act, fac):
-    # points for who got the act. lists are not used when we pick.
+    # points for who got the activity. lists are not used when we pick.
     _enr, pref, other = INFO[act]
     if fac in pref:
         return 0.5
@@ -93,7 +93,7 @@ def fac_match(act, fac):
 
 
 def room_pts(cap, enr):
-    # buckets are exclusive. over 3x does not also take the 1.5 hit.
+    # buckets are exclusive. over 3 times does not also take the 1.5 times penalty.
     if cap < enr:
         return -0.5
     if cap > 3 * enr:
@@ -104,8 +104,8 @@ def room_pts(cap, enr):
 
 
 def section_gap_pts(t1, t2):
-    # the two sections of 101, or the two of 191.
-    # more than 4 hrs is only 10 AM and 3 PM.
+    # the two sections of SLA 101, or the two of SLA 191.
+    # more than 4 hours is only 10 AM and 3 PM.
     gap = hour_gap(t1, t2)
     if gap > 4:
         return 0.5
@@ -115,11 +115,11 @@ def section_gap_pts(t1, t2):
 
 
 def cross_pts(t1, rm1, t2, rm2):
-    # one 191 section and one 101 section.
+    # one SLA 191 section and one SLA 101 section.
     gap = hour_gap(t1, t2)
     if gap == 1:
         add = 0.5
-        # back to back, and the walk is roman/beach vs somewhere else.
+        # back to back, and the walk is Roman or Beach versus somewhere else.
         if is_roman_or_beach(rm1) != is_roman_or_beach(rm2):
             add -= 0.4
         return add
@@ -131,26 +131,26 @@ def cross_pts(t1, rm1, t2, rm2):
 
 
 def activity_pts(sched, i, fac_counts, slot_counts, room_slots):
-    # one act. starts at 0, then the per act rules.
+    # one activity. starts at 0, then the per activity rules.
     rm, tm, fac = sched[i]
     act = ACTS[i]
     enr = INFO[act][0]
     score = 0.0
 
-    # somebody else already has this rm at this time. once, not per extra act.
+    # somebody else already has this room at this time. once, not per extra activity.
     if room_slots[(rm, tm)] > 1:
         score -= 0.5
 
     score += room_pts(ROOMS[rm], enr)
     score += fac_match(act, fac)
 
-    # fac alone this hour, or stacked on top of another act.
+    # facilitator alone this hour, or stacked on top of another activity.
     if slot_counts[(fac, tm)] == 1:
         score += 0.2
     else:
         score -= 0.2
 
-    # how many acts this fac has all day.
+    # how many activities this facilitator has all day.
     n = fac_counts[fac]
     if n > 4:
         score -= 0.5
@@ -162,7 +162,7 @@ def activity_pts(sched, i, fac_counts, slot_counts, room_slots):
 
 
 def pair_pts(sched):
-    # pair rules get added once. not pasted onto both acts.
+    # pair rules get added once. not pasted onto both activities.
     add = 0.0
     by_act = {ACTS[i]: sched[i] for i in range(len(ACTS))}
 
@@ -178,8 +178,8 @@ def pair_pts(sched):
         for rm101, t101 in sec_101:
             add += cross_pts(t191, rm191, t101, rm101)
 
-    # same fac in back to back hours. gap of 1 only.
-    # same slot and the 1 hr gap stay on the normal load rules.
+    # same facilitator in back to back hours. gap of 1 only.
+    # same slot and the 1 hour gap stay on the normal load rules.
     groups = {}
     for rm, tm, fac in sched:
         groups.setdefault(fac, []).append((tm, rm))
@@ -195,7 +195,7 @@ def pair_pts(sched):
 
 
 def fitness(sched):
-    # ponytail: count dicts, not a fancy index. 11 acts.
+    # ponytail: count dictionaries, not a fancy index. 11 activities.
     fac_counts = {}
     slot_counts = {}
     room_slots = {}
@@ -212,7 +212,7 @@ def fitness(sched):
 
 
 def softmax(scores):
-    # shift by the max so exp stays finite when scores get large.
+    # shift by the maximum so the exponential stays finite when scores get large.
     top = max(scores)
     exps = [math.exp(s - top) for s in scores]
     total = sum(exps)
@@ -220,7 +220,7 @@ def softmax(scores):
 
 
 def rand_sched():
-    # any rm, any time, any fac. pref list is not a filter.
+    # any room, any time, any facilitator. preferred list is not a filter.
     return [
         (random.choice(ROOM_NAMES), random.choice(TIMES), random.choice(FACS))
         for _ in ACTS
@@ -234,7 +234,7 @@ def cross(a, b):
 
 
 def mutate(sched, mut):
-    # each rm, time, and fac rolls on its own. new value comes from that domain.
+    # each room, time, and facilitator rolls on its own. new value comes from that domain.
     kid = []
     for rm, tm, fac in sched:
         if random.random() < mut:
@@ -259,7 +259,7 @@ def next_pop(pop, scores, mut):
         kid_a, kid_b = cross(parent_a, parent_b)
         kids.append(mutate(kid_a, mut))
         kids.append(mutate(kid_b, mut))
-    # best parent copied as-is so the final gen still holds it.
+    # best parent copied as-is so the final generation still holds it.
     kids[0] = list(pop[best_i])
     return kids
 
@@ -278,7 +278,7 @@ def schedule_text(sched, score):
 
 
 def ascii_chart(history):
-    # * best, + avg, . worst. no extra libs.
+    # * best, + average, . worst. no extra libraries.
     bests = [row[0] for row in history]
     avgs = [row[1] for row in history]
     worsts = [row[2] for row in history]
@@ -327,7 +327,7 @@ def ascii_chart(history):
 
 
 def self_check():
-    # diffs so the shared penalties cancel. one full sched so a dropped rule shows up.
+    # differences so the shared penalties cancel. one full schedule so a dropped rule shows up.
     def swap(base, name, rm, tm, fac):
         sched = list(base)
         sched[ACTS.index(name)] = (rm, tm, fac)
@@ -347,25 +347,25 @@ def self_check():
         ("Frank 119", "11 AM", "Lock"),
     ]
 
-    # 304: singer is pref, richards is other, glen is nobody on that list.
+    # SLA 304: singer is preferred, richards is other, glen is nobody on that list.
     pref = swap(base, "SLA304", "Beach 301", "2 PM", "Singer")
     other = swap(base, "SLA304", "Beach 301", "2 PM", "Richards")
     rand_fac = swap(base, "SLA304", "Beach 301", "2 PM", "Glen")
     assert math.isclose(fitness(pref) - fitness(other), 0.3, abs_tol=1e-6)
     assert math.isclose(fitness(pref) - fitness(rand_fac), 0.6, abs_tol=1e-6)
-    # 449 lists zeldin under both. pref wins.
+    # SLA 449 lists zeldin under both. preferred wins.
     assert fac_match("SLA449", "Zeldin") == 0.5
     assert fac_match("SLA449", "Shaw") == 0.2
 
-    # 303 enr 25. beach 301 fits, beach 201 is small, roman 216 is over 3x.
-    # all three rms are roman or beach, so the back to back walk penalty stays off.
+    # SLA 303 enrollment 25. beach 301 fits, beach 201 is small, roman 216 is over 3 times.
+    # all three rooms are Roman or Beach, so the back to back walk penalty stays off.
     good = swap(base, "SLA303", "Beach 301", "3 PM", "Zeldin")
     small = swap(base, "SLA303", "Beach 201", "3 PM", "Zeldin")
     huge = swap(base, "SLA303", "Roman 216", "3 PM", "Zeldin")
     assert math.isclose(fitness(good) - fitness(small), 0.8, abs_tol=1e-6)
     assert math.isclose(fitness(good) - fitness(huge), 0.7, abs_tol=1e-6)
 
-    # same rm same time vs split up. room size stays put, so the gap is the clash.
+    # same room same time versus split up. room size stays put, so the gap is the clash.
     together = list(base)
     together[ACTS.index("SLA304")] = ("Beach 301", "2 PM", "Singer")
     together[ACTS.index("SLA394")] = ("Beach 301", "2 PM", "Tyler")
@@ -374,13 +374,13 @@ def self_check():
     apart[ACTS.index("SLA394")] = ("Beach 301", "10 AM", "Tyler")
     assert math.isclose(fitness(together) - fitness(apart), -1.0, abs_tol=1e-6)
 
-    # tyler with 1 act skips the under 3 hit. singer with 1 act does not.
+    # tyler with 1 activity skips the under 3 hit. singer with 1 activity does not.
     tyler = swap(base, "SLA394", "Beach 201", "1 PM", "Tyler")
     singer = swap(base, "SLA394", "Beach 201", "1 PM", "Singer")
     assert math.isclose(fitness(tyler) - fitness(singer), 0.4, abs_tol=1e-6)
 
-    # 101 at 10 AM and 3 PM, vs both at 10 AM.
-    # lofts only, so the roman/beach split stays off.
+    # SLA 101 at 10 AM and 3 PM, versus both at 10 AM.
+    # Loft rooms only, so the Roman or Beach split stays off.
     far = [
         ("Loft 206", "10 AM", "Lock"),
         ("Loft 310", "3 PM", "Glen"),
@@ -422,7 +422,7 @@ def main():
         if prev_avg is None:
             gain = None
         elif prev_avg == 0:
-            # cant divide by 0. call it flat.
+            # cannot divide by 0. call it flat.
             gain = 0.0
         else:
             gain = (avg - prev_avg) / abs(prev_avg)
@@ -446,8 +446,8 @@ def main():
             print("hit 400 gens. stopping.")
             break
 
-        # after 100 gens, a flat streak cuts mut in half. 4 cuts, then we stop.
-        # ponytail: one mut rate for the whole pop. per act rates if a gene is stuck.
+        # after 100 generations, a flat streak cuts mutation in half. 4 cuts, then we stop.
+        # ponytail: one mutation rate for the whole population. per activity rates if a gene is stuck.
         if gen >= MIN_GENS and stall >= STALL_NEED:
             if halves >= MAX_HALVES:
                 print("mut already cut 4 times and gain is still under 1%. stopping.")
