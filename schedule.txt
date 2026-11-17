@@ -1,0 +1,14 @@
+best fitness (final gen): 15.70
+
+time   activity  room          fac
+11 AM  SLA303    Slater 003    Banks
+12 PM  SLA101A   Loft 310      Lock
+12 PM  SLA451    Frank 119     Banks
+1 PM   SLA191A   Loft 206      Banks
+1 PM   SLA191B   Loft 310      Lock
+1 PM   SLA201    Roman 216     Singer
+2 PM   SLA101B   Loft 310      Lock
+2 PM   SLA291    Loft 206      Banks
+2 PM   SLA304    Beach 301     Singer
+3 PM   SLA394    Beach 201     Singer
+3 PM   SLA449    Roman 201     Tyler
