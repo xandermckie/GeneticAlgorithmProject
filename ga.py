@@ -266,9 +266,9 @@ def next_pop(pop, scores, mut):
 
 def schedule_text(sched, score):
     lines = [
-        f"best fitness (final gen): {score:.2f}",
+        f"best fitness (final generation): {score:.2f}",
         "",
-        f"{'time':<5}  {'activity':<8}  {'room':<12}  fac",
+        f"{'time':<5}  {'activity':<8}  {'room':<12}  facilitator",
     ]
     order = sorted(range(len(ACTS)), key=lambda i: (HOURS[sched[i][1]], ACTS[i]))
     for i in order:
@@ -315,15 +315,15 @@ def ascii_chart(history):
         grid[row_for(cols_a[x])][x] = "+"
         grid[row_for(cols_b[x])][x] = "*"
 
-    print("fitness over gens")
+    print("fitness over generations")
     print(f"hi {hi:.2f}")
     for row in grid:
         print("  " + "".join(row))
     print(f"lo {lo:.2f}")
     if len(history) <= width:
-        print(f"* best   + avg   . worst   ({len(history)} gens)")
+        print(f"* best   + average   . worst   ({len(history)} generations)")
     else:
-        print(f"* best   + avg   . worst   ({len(history)} gens, squeezed onto {width} cols)")
+        print(f"* best   + average   . worst   ({len(history)} generations, squeezed onto {width} columns)")
 
 
 def self_check():
@@ -433,8 +433,8 @@ def main():
         else:
             gain_txt = f"{gain * 100:.2f}%"
         print(
-            f"gen {gen:>3}  best {best:7.2f}  avg {avg:7.2f}  "
-            f"worst {worst:7.2f}  gain {gain_txt:>8}  mut {mut:.6f}"
+            f"generation {gen:>3}  best {best:7.2f}  average {avg:7.2f}  "
+            f"worst {worst:7.2f}  improvement {gain_txt:>8}  mutation {mut:.6f}"
         )
 
         if gen >= MIN_GENS and gain is not None and gain < 0.01:
@@ -443,19 +443,19 @@ def main():
             stall = 0
 
         if gen >= MAX_GENS:
-            print("hit 400 gens. stopping.")
+            print("hit 400 generations. stopping.")
             break
 
         # after 100 generations, a flat streak cuts mutation in half. 4 cuts, then we stop.
         # ponytail: one mutation rate for the whole population. per activity rates if a gene is stuck.
         if gen >= MIN_GENS and stall >= STALL_NEED:
             if halves >= MAX_HALVES:
-                print("mut already cut 4 times and gain is still under 1%. stopping.")
+                print("mutation already cut 4 times and improvement is still under 1%. stopping.")
                 break
             mut = mut / 2
             halves += 1
             stall = 0
-            print(f"gain under 1% for {STALL_NEED} gens. mut cut to {mut:.6f}")
+            print(f"improvement under 1% for {STALL_NEED} generations. mutation cut to {mut:.6f}")
 
         prev_avg = avg
         pop = next_pop(pop, scores, mut)
