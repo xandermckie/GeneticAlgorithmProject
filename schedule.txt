@@ -1,14 +1,14 @@
-best fitness (final generation): 13.60
+best fitness (final generation): 15.60
 
 time   activity  room          facilitator
-11 AM  SLA191B   Loft 206      Richards
-12 PM  SLA101B   Loft 310      Richards
-12 PM  SLA304    Beach 301     Glen
-12 PM  SLA451    James 325     Zeldin
-1 PM   SLA101A   Loft 206      Richards
-1 PM   SLA201    Frank 119     Zeldin
-1 PM   SLA303    Beach 301     Glen
-2 PM   SLA191A   Loft 310      Richards
-2 PM   SLA291    Loft 206      Zeldin
-2 PM   SLA394    Beach 201     Glen
-3 PM   SLA449    Slater 003    Zeldin
+10 AM  SLA191A   Loft 206      Glen
+11 AM  SLA101A   Loft 310      Glen
+11 AM  SLA304    Beach 301     Singer
+12 PM  SLA191B   Loft 310      Banks
+12 PM  SLA394    Beach 201     Singer
+12 PM  SLA449    Slater 003    Glen
+1 PM   SLA101B   Loft 310      Glen
+1 PM   SLA201    Roman 216     Singer
+1 PM   SLA451    Frank 119     Banks
+2 PM   SLA303    Slater 003    Banks
+3 PM   SLA291    Loft 206      Banks

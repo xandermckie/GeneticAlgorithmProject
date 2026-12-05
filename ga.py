@@ -4,6 +4,7 @@
 
 import math
 import random
+import sys
 from pathlib import Path
 
 ACTS = [
@@ -400,10 +401,9 @@ def self_check():
     assert math.isclose(fitness(same) - fitness(far), -0.5, abs_tol=1e-6)
 
 
-def main():
-    self_check()
-    print("self check ok")
-
+def run_search():
+    # one generation at a time. the command line and the window both read this.
+    # ponytail: one mutation rate for the whole population. per activity rates if a gene is stuck.
     pop = [rand_sched() for _ in range(POP)]
     mut = MUT_START
     halves = 0
@@ -411,7 +411,6 @@ def main():
     prev_avg = None
     history = []
     gen = 0
-    scores = []
 
     while True:
         gen += 1
@@ -432,43 +431,245 @@ def main():
             gain_txt = "n/a"
         else:
             gain_txt = f"{gain * 100:.2f}%"
-        print(
-            f"generation {gen:>3}  best {best:7.2f}  average {avg:7.2f}  "
-            f"worst {worst:7.2f}  improvement {gain_txt:>8}  mutation {mut:.6f}"
-        )
 
+        # the printed rate is the one that built this generation. the cut applies next.
+        shown_mut = mut
+        note = ""
+        done = False
         if gen >= MIN_GENS and gain is not None and gain < 0.01:
             stall += 1
         elif gen >= MIN_GENS:
             stall = 0
 
         if gen >= MAX_GENS:
-            print("hit 400 generations. stopping.")
-            break
-
-        # after 100 generations, a flat streak cuts mutation in half. 4 cuts, then we stop.
-        # ponytail: one mutation rate for the whole population. per activity rates if a gene is stuck.
-        if gen >= MIN_GENS and stall >= STALL_NEED:
+            note = "hit 400 generations. stopping."
+            done = True
+        elif gen >= MIN_GENS and stall >= STALL_NEED:
+            # after 100 generations, a flat streak cuts mutation in half. 4 cuts, then we stop.
             if halves >= MAX_HALVES:
-                print("mutation already cut 4 times and improvement is still under 1%. stopping.")
-                break
-            mut = mut / 2
-            halves += 1
-            stall = 0
-            print(f"improvement under 1% for {STALL_NEED} generations. mutation cut to {mut:.6f}")
+                note = "mutation already cut 4 times and improvement is still under 1%. stopping."
+                done = True
+            else:
+                mut = mut / 2
+                halves += 1
+                stall = 0
+                note = (
+                    f"improvement under 1% for {STALL_NEED} generations. "
+                    f"mutation cut to {mut:.6f}"
+                )
 
+        schedule = None
+        if done:
+            best_i = max(range(POP), key=lambda i: scores[i])
+            schedule = schedule_text(pop[best_i], scores[best_i])
+
+        yield {
+            "gen": gen,
+            "best": best,
+            "average": avg,
+            "worst": worst,
+            "improvement": gain_txt,
+            "mutation": shown_mut,
+            "note": note,
+            "history": history,
+            "schedule": schedule,
+        }
+        if done:
+            return
         prev_avg = avg
         pop = next_pop(pop, scores, mut)
 
-    best_i = max(range(POP), key=lambda i: scores[i])
-    text = schedule_text(pop[best_i], scores[best_i])
-    Path(__file__).with_name("schedule.txt").write_text(text, encoding="utf-8")
+
+def main():
+    self_check()
+    print("self check ok")
+    history = []
+    schedule = ""
+    for rec in run_search():
+        print(
+            f"generation {rec['gen']:>3}  best {rec['best']:7.2f}  average {rec['average']:7.2f}  "
+            f"worst {rec['worst']:7.2f}  improvement {rec['improvement']:>8}  "
+            f"mutation {rec['mutation']:.6f}"
+        )
+        if rec["note"]:
+            print(rec["note"])
+        history = rec["history"]
+        if rec["schedule"] is not None:
+            schedule = rec["schedule"]
+    Path(__file__).with_name("schedule.txt").write_text(schedule, encoding="utf-8")
     print()
-    print(text, end="")
+    print(schedule, end="")
     print()
     ascii_chart(history)
     print("wrote schedule.txt")
 
 
+def show():
+    # square green on white. plain tk widgets, so nothing rounds and nothing fades.
+    import tkinter as tk
+
+    self_check()
+    white = "#ffffff"
+    green = "#146c36"
+    root = tk.Tk()
+    root.title("SLA schedule")
+    root.configure(bg=white)
+    root.geometry("760x680")
+
+    status = tk.StringVar(value="Ready.")
+    running = {"on": False}
+    last = {"history": []}
+
+    bar = tk.Frame(root, bg=white)
+    bar.pack(fill="x", padx=12, pady=12)
+
+    canvas = tk.Canvas(
+        root,
+        bg=white,
+        height=260,
+        highlightthickness=1,
+        highlightbackground=green,
+    )
+    schedule_box = tk.Text(
+        root,
+        bg=white,
+        fg=green,
+        height=16,
+        font=("Consolas", 11),
+        relief="solid",
+        bd=1,
+        highlightthickness=0,
+    )
+
+    def paint(history):
+        last["history"] = history
+        canvas.delete("all")
+        width = canvas.winfo_width()
+        height = canvas.winfo_height()
+        if width < 20:
+            width = 720
+        if height < 20:
+            height = 260
+        pad = 16
+        rule = "#d9ead3"
+        for i in range(5):
+            y = pad + i * (height - 2 * pad) / 4
+            canvas.create_line(pad, y, width - pad, y, fill=rule)
+        if len(history) < 1:
+            return
+        worsts = [row[2] for row in history]
+        lo = min(worsts)
+        hi = max(row[0] for row in history)
+        if hi == lo:
+            hi = lo + 1.0
+        count = len(history)
+
+        def point(index, value):
+            if count == 1:
+                x = pad
+            else:
+                x = pad + index * (width - 2 * pad) / (count - 1)
+            t = (value - lo) / (hi - lo)
+            y = (height - pad) - t * (height - 2 * pad)
+            return x, y
+
+        def stroke(series, color):
+            pts = []
+            for index, value in enumerate(series):
+                x, y = point(index, value)
+                pts.extend((x, y))
+            if len(pts) >= 4:
+                canvas.create_line(*pts, fill=color, width=2)
+            else:
+                x, y = pts
+                canvas.create_rectangle(x - 2, y - 2, x + 2, y + 2, outline=color, fill=color)
+
+        stroke([row[2] for row in history], "#8fbc8f")
+        stroke([row[1] for row in history], "#3d9a56")
+        stroke([row[0] for row in history], green)
+
+    def on_resize(event):
+        if event.widget is canvas and last["history"]:
+            paint(last["history"])
+
+    canvas.bind("<Configure>", on_resize)
+
+    def write_schedule(text):
+        Path(__file__).with_name("schedule.txt").write_text(text, encoding="utf-8")
+        schedule_box.configure(state="normal")
+        schedule_box.delete("1.0", "end")
+        schedule_box.insert("1.0", text)
+        schedule_box.configure(state="disabled")
+
+    def step(source):
+        try:
+            rec = next(source)
+        except StopIteration:
+            running["on"] = False
+            run_btn.configure(state="normal")
+            return
+        line = (
+            f"generation {rec['gen']}   best {rec['best']:.2f}   "
+            f"average {rec['average']:.2f}   worst {rec['worst']:.2f}   "
+            f"improvement {rec['improvement']}   mutation {rec['mutation']:.6f}"
+        )
+        if rec["note"]:
+            line = line + "\n" + rec["note"]
+        status.set(line)
+        paint(rec["history"])
+        if rec["schedule"] is not None:
+            write_schedule(rec["schedule"])
+            running["on"] = False
+            run_btn.configure(state="normal")
+            return
+        # ponytail: draw on the window thread. a worker only if a run stalls the window.
+        root.after(20, lambda: step(source))
+
+    def start():
+        if running["on"]:
+            return
+        running["on"] = True
+        run_btn.configure(state="disabled")
+        schedule_box.configure(state="normal")
+        schedule_box.delete("1.0", "end")
+        schedule_box.configure(state="disabled")
+        status.set("Running.")
+        step(run_search())
+
+    run_btn = tk.Button(
+        bar,
+        text="Run",
+        command=start,
+        bg=green,
+        fg=white,
+        activebackground=green,
+        activeforeground=white,
+        relief="solid",
+        bd=1,
+        highlightthickness=0,
+        font=("Segoe UI", 11),
+        padx=16,
+        pady=6,
+    )
+    run_btn.pack(side="left")
+    tk.Label(
+        bar,
+        textvariable=status,
+        bg=white,
+        fg=green,
+        font=("Segoe UI", 10),
+        justify="left",
+        wraplength=560,
+    ).pack(side="left", padx=12)
+
+    canvas.pack(fill="x", padx=12, pady=(0, 12))
+    schedule_box.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+    schedule_box.configure(state="disabled")
+    root.mainloop()
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "ui":
+        show()
+    else:
+        main()
