@@ -248,34 +248,59 @@ def mutate(sched, mut):
     return kid
 
 
-def next_pop(pop, scores, mut):
+def next_pop(pop, scores, mut, both=True):
     # parents stay read only. kids go in a fresh list.
+    # both keeps the two children from each cut. one keeps a single child.
+    # the next population stays the same size either way.
     best_i = max(range(len(scores)), key=lambda i: scores[i])
     weights = softmax(scores)
+    size = len(pop)
     kids = []
-    # 125 pairs, both kids kept. that is 250, then one slot becomes the elite.
-    for _ in range(POP // 2):
+    while len(kids) < size:
         parent_a = random.choices(pop, weights=weights, k=1)[0]
         parent_b = random.choices(pop, weights=weights, k=1)[0]
         kid_a, kid_b = cross(parent_a, parent_b)
         kids.append(mutate(kid_a, mut))
-        kids.append(mutate(kid_b, mut))
+        if both and len(kids) < size:
+            kids.append(mutate(kid_b, mut))
     # best parent copied as-is so the final generation still holds it.
     kids[0] = list(pop[best_i])
     return kids
 
 
-def schedule_text(sched, score):
-    lines = [
-        f"best fitness (final generation): {score:.2f}",
-        "",
-        f"{'time':<5}  {'activity':<8}  {'room':<12}  facilitator",
-    ]
-    order = sorted(range(len(ACTS)), key=lambda i: (HOURS[sched[i][1]], ACTS[i]))
-    for i in order:
+def schedule_text(sched, score, order="time", limit=None, title=None):
+    # time order is the command line default. the window can switch order and length.
+    if title is None:
+        title = f"best fitness (final generation): {score:.2f}"
+    lines = [title, ""]
+    if limit is not None:
+        lines.append(f"first {limit} activities")
+        lines.append("")
+    lines.append(f"{'time':<5}  {'activity':<8}  {'room':<12}  facilitator")
+    if order == "activity":
+        indexes = list(range(len(ACTS)))
+    else:
+        indexes = sorted(range(len(ACTS)), key=lambda i: (HOURS[sched[i][1]], ACTS[i]))
+    if limit is not None:
+        indexes = indexes[:limit]
+    for i in indexes:
         rm, tm, fac = sched[i]
         lines.append(f"{tm:<5}  {ACTS[i]:<8}  {rm:<12}  {fac}")
     return "\n".join(lines) + "\n"
+
+
+def parse_settings(pop_text, mut_text):
+    # the handout floor is 250 schedules. mutation is a probability.
+    try:
+        pop = int(str(pop_text).strip())
+        mut = float(str(mut_text).strip())
+    except ValueError as err:
+        raise ValueError("Population must be a whole number and mutation must be a number.") from err
+    if pop < POP:
+        raise ValueError(f"Population must be at least {POP}.")
+    if not math.isfinite(mut) or mut <= 0 or mut > 1:
+        raise ValueError("Mutation must be greater than 0 and at most 1.")
+    return pop, mut
 
 
 def ascii_chart(history):
@@ -399,13 +424,69 @@ def self_check():
     same[1] = ("Loft 310", "10 AM", "Glen")
     assert math.isclose(fitness(far), 4.0, abs_tol=1e-6)
     assert math.isclose(fitness(same) - fitness(far), -0.5, abs_tol=1e-6)
+    check_controls()
 
 
-def run_search():
+def check_controls():
+    # population floor, offspring count, schedule order, and a mutation change mid-run.
+    state = random.getstate()
+    try:
+        try:
+            parse_settings("249", "0.01")
+            raise AssertionError("population below 250 should fail")
+        except ValueError:
+            pass
+        try:
+            parse_settings("250", "0")
+            raise AssertionError("mutation of 0 should fail")
+        except ValueError:
+            pass
+        pop_size, mut = parse_settings(" 250 ", "0.01")
+        assert pop_size == 250 and mut == 0.01
+
+        random.seed(1)
+        pop = [rand_sched() for _ in range(4)]
+        scores = [1.0, 0.0, 0.5, 0.25]
+        both_kids = next_pop(pop, scores, 0.0, both=True)
+        one_kids = next_pop(pop, scores, 0.0, both=False)
+        assert len(both_kids) == 4
+        assert len(one_kids) == 4
+        assert both_kids[0] == list(pop[0])
+        assert one_kids[0] == list(pop[0])
+
+        text = schedule_text(pop[0], 1.25, order="activity", limit=6, title="t")
+        names = [line[7:15].strip() for line in text.splitlines() if line[7:15].strip() in INFO]
+        assert names == ACTS[:6]
+        assert text.startswith("t\n")
+        assert "first 6 activities" in text
+
+        timed = schedule_text(pop[0], 1.25, order="time")
+        times = []
+        for line in timed.splitlines():
+            if line[7:15].strip() in INFO:
+                times.append(HOURS[line[:5].strip()])
+        assert times == sorted(times)
+
+        control = {"override": None}
+        search = run_search(pop_size=250, mut_start=0.02, control=control)
+        first = next(search)
+        assert first["mutation"] == 0.02
+        assert first["next_mutation"] == 0.02
+        assert len(first["best_sched"]) == len(ACTS)
+        control["override"] = 0.2
+        second = next(search)
+        assert second["mutation"] == 0.2
+        search.close()
+    finally:
+        random.setstate(state)
+
+
+def run_search(pop_size=POP, mut_start=MUT_START, both=True, control=None):
     # one generation at a time. the command line and the window both read this.
     # ponytail: one mutation rate for the whole population. per activity rates if a gene is stuck.
-    pop = [rand_sched() for _ in range(POP)]
-    mut = MUT_START
+    # control["override"] is a rate the window sets for the next generation.
+    pop = [rand_sched() for _ in range(pop_size)]
+    mut = mut_start
     halves = 0
     stall = 0
     prev_avg = None
@@ -417,7 +498,7 @@ def run_search():
         scores = [fitness(sched) for sched in pop]
         best = max(scores)
         worst = min(scores)
-        avg = sum(scores) / POP
+        avg = sum(scores) / len(scores)
         if prev_avg is None:
             gain = None
         elif prev_avg == 0:
@@ -442,12 +523,15 @@ def run_search():
             stall = 0
 
         if gen >= MAX_GENS:
-            note = "hit 400 generations. stopping."
+            note = f"hit {MAX_GENS} generations. stopping."
             done = True
         elif gen >= MIN_GENS and stall >= STALL_NEED:
             # after 100 generations, a flat streak cuts mutation in half. 4 cuts, then we stop.
             if halves >= MAX_HALVES:
-                note = "mutation already cut 4 times and improvement is still under 1%. stopping."
+                note = (
+                    f"mutation already cut {MAX_HALVES} times and improvement is still under 1%. "
+                    "stopping."
+                )
                 done = True
             else:
                 mut = mut / 2
@@ -458,9 +542,9 @@ def run_search():
                     f"mutation cut to {mut:.6f}"
                 )
 
+        best_i = max(range(len(scores)), key=lambda i: scores[i])
         schedule = None
         if done:
-            best_i = max(range(POP), key=lambda i: scores[i])
             schedule = schedule_text(pop[best_i], scores[best_i])
 
         yield {
@@ -470,14 +554,20 @@ def run_search():
             "worst": worst,
             "improvement": gain_txt,
             "mutation": shown_mut,
+            "next_mutation": mut,
             "note": note,
             "history": history,
+            "best_sched": list(pop[best_i]),
             "schedule": schedule,
         }
         if done:
             return
+        # a window edit lands while this yield is paused, before the next children are built.
+        if control is not None and control.get("override") is not None:
+            mut = float(control["override"])
+            control["override"] = None
         prev_avg = avg
-        pop = next_pop(pop, scores, mut)
+        pop = next_pop(pop, scores, mut, both=both)
 
 
 def main():
@@ -506,6 +596,7 @@ def main():
 
 def show():
     # square green on white. plain tk widgets, so nothing rounds and nothing fades.
+    # the window is the bonus surface: method, runtime controls, mutation, live plot.
     import tkinter as tk
 
     self_check()
@@ -514,19 +605,150 @@ def show():
     root = tk.Tk()
     root.title("SLA schedule")
     root.configure(bg=white)
-    root.geometry("760x680")
+    root.geometry("880x740")
+    root.minsize(880, 640)
 
     status = tk.StringVar(value="Ready.")
+    offspring = tk.StringVar(value="both")
+    order = tk.StringVar(value="time")
+    show_n = tk.StringVar(value="all")
+    pop_var = tk.StringVar(value=str(POP))
+    mut_var = tk.StringVar(value=f"{MUT_START:.6f}")
+    live_mut = tk.StringVar(value=f"{MUT_START:.6f}")
     running = {"on": False}
-    last = {"history": []}
+    control = {"override": None}
+    last = {"history": [], "rec": None, "settled": False, "halt": False}
 
-    bar = tk.Frame(root, bg=white)
-    bar.pack(fill="x", padx=12, pady=12)
+    def heading(parent, text):
+        tk.Label(
+            parent,
+            text=text,
+            bg=white,
+            fg=green,
+            font=("Segoe UI", 10, "bold"),
+        ).pack(side="left", padx=(0, 8))
 
+    def radio(parent, text, variable, value):
+        btn = tk.Radiobutton(
+            parent,
+            text=text,
+            variable=variable,
+            value=value,
+            bg=white,
+            fg=green,
+            activebackground=white,
+            activeforeground=green,
+            selectcolor=green,
+            highlightthickness=0,
+            font=("Segoe UI", 10),
+        )
+        btn.pack(side="left", padx=(0, 10))
+        return btn
+
+    def entry(parent, variable, width):
+        box = tk.Entry(
+            parent,
+            textvariable=variable,
+            width=width,
+            bg=white,
+            fg=green,
+            insertbackground=green,
+            relief="solid",
+            bd=1,
+            highlightthickness=0,
+            font=("Consolas", 11),
+        )
+        box.pack(side="left", padx=(0, 8))
+        return box
+
+    def button(parent, text, filled):
+        if filled:
+            bg, fg = green, white
+            active_bg, active_fg = green, white
+        else:
+            bg, fg = white, green
+            active_bg, active_fg = white, green
+        btn = tk.Button(
+            parent,
+            text=text,
+            bg=bg,
+            fg=fg,
+            activebackground=active_bg,
+            activeforeground=active_fg,
+            relief="solid",
+            bd=1,
+            highlightthickness=0,
+            font=("Segoe UI", 11),
+            padx=16,
+            pady=6,
+        )
+        btn.pack(side="left", padx=(0, 8))
+        return btn
+
+    method_row = tk.Frame(root, bg=white)
+    runtime_row = tk.Frame(root, bg=white)
+    mutation_row = tk.Frame(root, bg=white)
+    status_row = tk.Frame(root, bg=white)
+
+    heading(method_row, "Method")
+    both_btn = radio(method_row, "Both offspring", offspring, "both")
+    one_btn = radio(method_row, "One offspring", offspring, "one")
+    time_btn = radio(method_row, "By time", order, "time")
+    activity_btn = radio(method_row, "By activity", order, "activity")
+    all_btn = radio(method_row, "All activities", show_n, "all")
+    six_btn = radio(method_row, "First 6", show_n, "six")
+
+    heading(runtime_row, "Runtime")
+    tk.Label(
+        runtime_row,
+        text=f"Population (at least {POP})",
+        bg=white,
+        fg=green,
+        font=("Segoe UI", 10),
+    ).pack(side="left", padx=(0, 8))
+    pop_entry = entry(runtime_row, pop_var, 6)
+    run_btn = button(runtime_row, "Run", filled=True)
+    stop_btn = button(runtime_row, "Stop", filled=False)
+
+    heading(mutation_row, "Mutation")
+    mut_entry = entry(mutation_row, mut_var, 10)
+    apply_btn = button(mutation_row, "Apply", filled=False)
+    tk.Label(
+        mutation_row,
+        text="Next generation",
+        bg=white,
+        fg=green,
+        font=("Segoe UI", 10),
+    ).pack(side="left", padx=(8, 8))
+    tk.Label(
+        mutation_row,
+        textvariable=live_mut,
+        bg=white,
+        fg=green,
+        font=("Consolas", 11),
+    ).pack(side="left")
+
+    tk.Label(
+        status_row,
+        textvariable=status,
+        bg=white,
+        fg=green,
+        font=("Segoe UI", 10),
+        justify="left",
+        wraplength=840,
+    ).pack(side="left", fill="x")
+
+    fitness_label = tk.Label(
+        root,
+        text="Fitness over generations",
+        bg=white,
+        fg=green,
+        font=("Segoe UI", 10, "bold"),
+    )
     canvas = tk.Canvas(
         root,
         bg=white,
-        height=260,
+        height=220,
         highlightthickness=1,
         highlightbackground=green,
     )
@@ -534,7 +756,7 @@ def show():
         root,
         bg=white,
         fg=green,
-        height=16,
+        height=14,
         font=("Consolas", 11),
         relief="solid",
         bd=1,
@@ -547,14 +769,20 @@ def show():
         width = canvas.winfo_width()
         height = canvas.winfo_height()
         if width < 20:
-            width = 720
+            width = 840
         if height < 20:
-            height = 260
-        pad = 16
+            height = 220
+        left, top, right, bottom = 48, 28, 12, 16
         rule = "#d9ead3"
+        legend = (("best", green), ("average", "#3d9a56"), ("worst", "#8fbc8f"))
+        x = left
+        for name, color in legend:
+            canvas.create_line(x, 14, x + 18, 14, fill=color, width=2)
+            canvas.create_text(x + 22, 14, text=name, anchor="w", fill=green, font=("Segoe UI", 9))
+            x += 36 + 7 * len(name)
         for i in range(5):
-            y = pad + i * (height - 2 * pad) / 4
-            canvas.create_line(pad, y, width - pad, y, fill=rule)
+            y = top + i * (height - top - bottom) / 4
+            canvas.create_line(left, y, width - right, y, fill=rule)
         if len(history) < 1:
             return
         worsts = [row[2] for row in history]
@@ -562,27 +790,31 @@ def show():
         hi = max(row[0] for row in history)
         if hi == lo:
             hi = lo + 1.0
+        canvas.create_text(4, top, text=f"{hi:.1f}", anchor="nw", fill=green, font=("Segoe UI", 8))
+        canvas.create_text(4, height - bottom, text=f"{lo:.1f}", anchor="sw", fill=green, font=("Segoe UI", 8))
         count = len(history)
+        plot_w = width - left - right
+        plot_h = height - top - bottom
 
         def point(index, value):
             if count == 1:
-                x = pad
+                px = left
             else:
-                x = pad + index * (width - 2 * pad) / (count - 1)
+                px = left + index * plot_w / (count - 1)
             t = (value - lo) / (hi - lo)
-            y = (height - pad) - t * (height - 2 * pad)
-            return x, y
+            py = (height - bottom) - t * plot_h
+            return px, py
 
         def stroke(series, color):
             pts = []
             for index, value in enumerate(series):
-                x, y = point(index, value)
-                pts.extend((x, y))
+                px, py = point(index, value)
+                pts.extend((px, py))
             if len(pts) >= 4:
                 canvas.create_line(*pts, fill=color, width=2)
             else:
-                x, y = pts
-                canvas.create_rectangle(x - 2, y - 2, x + 2, y + 2, outline=color, fill=color)
+                px, py = pts
+                canvas.create_rectangle(px - 2, py - 2, px + 2, py + 2, outline=color, fill=color)
 
         stroke([row[2] for row in history], "#8fbc8f")
         stroke([row[1] for row in history], "#3d9a56")
@@ -594,20 +826,90 @@ def show():
 
     canvas.bind("<Configure>", on_resize)
 
-    def write_schedule(text):
-        Path(__file__).with_name("schedule.txt").write_text(text, encoding="utf-8")
+    def view_text(rec):
+        limit = 6 if show_n.get() == "six" else None
+        if last.get("halt"):
+            title = f"best fitness (stopped at generation {rec['gen']}): {rec['best']:.2f}"
+        elif last.get("settled"):
+            title = f"best fitness (final generation): {rec['best']:.2f}"
+        else:
+            title = f"best fitness (generation {rec['gen']}): {rec['best']:.2f}"
+        return schedule_text(rec["best_sched"], rec["best"], order=order.get(), limit=limit, title=title)
+
+    def put_text(text, save):
         schedule_box.configure(state="normal")
         schedule_box.delete("1.0", "end")
         schedule_box.insert("1.0", text)
         schedule_box.configure(state="disabled")
+        if save:
+            Path(__file__).with_name("schedule.txt").write_text(text, encoding="utf-8")
+
+    def refresh_view():
+        rec = last.get("rec")
+        if rec is None:
+            return
+        put_text(view_text(rec), save=bool(last.get("settled")))
+
+    def set_controls(is_running):
+        run_state = "disabled" if is_running else "normal"
+        run_btn.configure(state=run_state)
+        stop_btn.configure(state="normal" if is_running else "disabled")
+        pop_entry.configure(state=run_state)
+        both_btn.configure(state=run_state)
+        one_btn.configure(state=run_state)
+
+    def entry_has_focus():
+        try:
+            return root.focus_get() is mut_entry
+        except tk.TclError:
+            return False
+
+    def sync_mut(value):
+        live_mut.set(f"{value:.6f}")
+        if entry_has_focus() or control.get("override") is not None:
+            return
+        mut_var.set(f"{value:.6f}")
+
+    def apply_mut():
+        try:
+            _pop, mut = parse_settings(str(POP), mut_var.get())
+        except ValueError as err:
+            status.set(str(err))
+            return
+        mut_var.set(f"{mut:.6f}")
+        live_mut.set(f"{mut:.6f}")
+        if running["on"]:
+            control["override"] = mut
+            status.set(f"Next generation mutation set to {mut:.6f}.")
+
+    def settle(halt):
+        if last.get("settled"):
+            return
+        running["on"] = False
+        last["settled"] = True
+        last["halt"] = halt
+        set_controls(False)
+        rec = last.get("rec")
+        if rec is None:
+            status.set("Stopped.")
+            return
+        put_text(view_text(rec), save=True)
+        extra = "Stopped. Best schedule so far is in schedule.txt."
+        if not halt:
+            extra = "Schedule written to schedule.txt."
+        status.set(status.get() + "\n" + extra)
 
     def step(source):
+        if not running["on"]:
+            settle(halt=True)
+            return
         try:
             rec = next(source)
         except StopIteration:
             running["on"] = False
-            run_btn.configure(state="normal")
+            set_controls(False)
             return
+        last["rec"] = rec
         line = (
             f"generation {rec['gen']}   best {rec['best']:.2f}   "
             f"average {rec['average']:.2f}   worst {rec['worst']:.2f}   "
@@ -617,10 +919,14 @@ def show():
             line = line + "\n" + rec["note"]
         status.set(line)
         paint(rec["history"])
+        put_text(view_text(rec), save=False)
+        if control.get("override") is None:
+            sync_mut(rec["next_mutation"])
         if rec["schedule"] is not None:
-            write_schedule(rec["schedule"])
-            running["on"] = False
-            run_btn.configure(state="normal")
+            settle(halt=False)
+            return
+        if not running["on"]:
+            settle(halt=True)
             return
         # ponytail: draw on the window thread. a worker only if a run stalls the window.
         root.after(20, lambda: step(source))
@@ -628,41 +934,52 @@ def show():
     def start():
         if running["on"]:
             return
+        try:
+            pop_size, mut_start = parse_settings(pop_var.get(), mut_var.get())
+        except ValueError as err:
+            status.set(str(err))
+            return
+        mut_var.set(f"{mut_start:.6f}")
+        live_mut.set(f"{mut_start:.6f}")
         running["on"] = True
-        run_btn.configure(state="disabled")
+        control["override"] = None
+        last["rec"] = None
+        last["history"] = []
+        last["settled"] = False
+        last["halt"] = False
+        set_controls(True)
         schedule_box.configure(state="normal")
         schedule_box.delete("1.0", "end")
         schedule_box.configure(state="disabled")
+        paint([])
         status.set("Running.")
-        step(run_search())
+        step(
+            run_search(
+                pop_size=pop_size,
+                mut_start=mut_start,
+                both=offspring.get() == "both",
+                control=control,
+            )
+        )
 
-    run_btn = tk.Button(
-        bar,
-        text="Run",
-        command=start,
-        bg=green,
-        fg=white,
-        activebackground=green,
-        activeforeground=white,
-        relief="solid",
-        bd=1,
-        highlightthickness=0,
-        font=("Segoe UI", 11),
-        padx=16,
-        pady=6,
-    )
-    run_btn.pack(side="left")
-    tk.Label(
-        bar,
-        textvariable=status,
-        bg=white,
-        fg=green,
-        font=("Segoe UI", 10),
-        justify="left",
-        wraplength=560,
-    ).pack(side="left", padx=12)
+    def stop():
+        if running["on"]:
+            running["on"] = False
 
-    canvas.pack(fill="x", padx=12, pady=(0, 12))
+    run_btn.configure(command=start)
+    stop_btn.configure(command=stop)
+    apply_btn.configure(command=apply_mut)
+    for btn in (both_btn, one_btn, time_btn, activity_btn, all_btn, six_btn):
+        btn.configure(command=refresh_view)
+    mut_entry.bind("<Return>", lambda _event: apply_mut())
+    stop_btn.configure(state="disabled")
+
+    method_row.pack(fill="x", padx=12, pady=(12, 4))
+    runtime_row.pack(fill="x", padx=12, pady=4)
+    mutation_row.pack(fill="x", padx=12, pady=4)
+    status_row.pack(fill="x", padx=12, pady=(4, 0))
+    fitness_label.pack(anchor="w", padx=12, pady=(8, 4))
+    canvas.pack(fill="x", padx=12, pady=(0, 8))
     schedule_box.pack(fill="both", expand=True, padx=12, pady=(0, 12))
     schedule_box.configure(state="disabled")
     root.mainloop()
