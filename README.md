@@ -2,6 +2,24 @@
 
 A small genetic algorithm that builds a weekly schedule for the Seminar Learning Association (SLA). It assigns every activity a room, a start time, and a facilitator, then scores the result against a set of rules. The program keeps breeding better schedules until the scores stop improving.
 
+<p align="center">
+  <img src="docs/media/demo.gif" alt="Fitness climbing over 124 generations while the best schedule updates below the chart" width="760">
+</p>
+
+The clip is one full run. 250 random schedules start out bad, the worst one scoring -9.4. After 124 generations the best one scores 14.80, and the schedule under the chart is the answer.
+
+## Quick start
+
+```bash
+git clone https://github.com/xandermckie/GeneticAlgorithmProject.git
+cd GeneticAlgorithmProject
+python ga.py ui
+```
+
+No packages to install. Press **Run** in the window. For terminal output only, use `python ga.py`.
+
+If you only read one section, read [How it works](#how-it-works). It explains the algorithm with dog breeding.
+
 The whole project is one Python file, `ga.py`, which uses only the standard library. The `ui` mode also uses `tkinter`, which ships with most Python installs.
 
 ## Files
@@ -11,13 +29,12 @@ The whole project is one Python file, `ga.py`, which uses only the standard libr
 | `ga.py` | The scheduler, the self-checks, the command-line run, and the optional window. |
 | `schedule.txt` | The most recent schedule the program wrote. It is overwritten on each run. |
 | `demo.mp4` | A screen recording of the program running. |
+| `docs/media/` | The images on this page. |
 | `.gitignore` | Keeps Python cache files out of the repo. |
 
 ## Demo video
 
-Watch the program run and get a walkthrough of the explanation below: [demo.mp4](demo.mp4)
-
-<video src="demo.mp4" controls width="720"></video>
+The full seven-minute walkthrough, with narration: [demo.mp4](demo.mp4)
 
 ## Requirements
 
