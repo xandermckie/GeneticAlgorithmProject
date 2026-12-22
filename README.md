@@ -10,7 +10,14 @@ The whole project is one Python file, `ga.py`, which uses only the standard libr
 | --- | --- |
 | `ga.py` | The scheduler, the self-checks, the command-line run, and the optional window. |
 | `schedule.txt` | The most recent schedule the program wrote. It is overwritten on each run. |
-| `final ga recording_default.mp4` | A screen recording of the program running. |
+| `demo.mp4` | A screen recording of the program running. |
+| `.gitignore` | Keeps Python cache files out of the repo. |
+
+## Demo video
+
+Watch the program run and get a walkthrough of the explanation below: [demo.mp4](demo.mp4)
+
+<video src="demo.mp4" controls width="720"></video>
 
 ## Requirements
 
